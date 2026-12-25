@@ -12,12 +12,12 @@ import numpy as np
 from gnm_live.camera import ZeroLagCamera
 from gnm_live.openxr_to_arkit import ARKIT_52_NAMES
 from gnm_live.protocols import IFacialMocapSender, VMCSender
-from gnm_live.tracker import GNMFaceTracker, MediaPipeFaceTracker
+from gnm_live.tracker import create_tracker
 
 
 @dataclass
 class EngineConfig:
-  mode: str = "gnm_gpu"           # "gnm_gpu" | "gnm_cpu" | "mediapipe"
+  mode: str = "auto"              # "auto" | "gnm_cuda" | "gnm_webgpu" | "mediapipe_cpu" | "gnm_cpu"
   camera_index: int = 0
   width: int = 640
   height: int = 480
@@ -44,7 +44,8 @@ class EngineConfig:
 class EngineSnapshot:
   running: bool = False
   status: str = "Idle"
-  mode: str = "gnm_gpu"
+  mode: str = "auto"
+  backend_label: str = ""
   fps: float = 0.0
   infer_ms: float = 0.0
   detected: bool = False
@@ -95,6 +96,7 @@ class LiveMocapEngine:
           running=self._snapshot.running,
           status=self._snapshot.status,
           mode=self._snapshot.mode,
+          backend_label=self._snapshot.backend_label,
           fps=self._snapshot.fps,
           infer_ms=self._snapshot.infer_ms,
           detected=self._snapshot.detected,
@@ -123,13 +125,12 @@ class LiveMocapEngine:
         w, h, fps = self.cfg.width, self.cfg.height, self.cfg.fps
         roi_ref = self.cfg.roi_refresh
 
-      self._set_status(f"Loading {mode.upper()} model...", running=True)
-      if mode == "gnm_gpu":
-        tracker = GNMFaceTracker(accelerator="gpu", roi_refresh_interval=roi_ref)
-      elif mode == "gnm_cpu":
-        tracker = GNMFaceTracker(accelerator="cpu", roi_refresh_interval=roi_ref)
-      else:
-        tracker = MediaPipeFaceTracker()
+      self._set_status(f"Loading {mode.upper()} backend...", running=True)
+      tracker, resolved_mode, backend_label = create_tracker(mode=mode, roi_refresh_interval=roi_ref)
+      with self._lock:
+        self._snapshot.mode = resolved_mode
+        self._snapshot.backend_label = backend_label
+      mode = resolved_mode
 
       self._set_status(f"Opening camera #{cam_idx}...", running=True)
       cam = ZeroLagCamera(index=cam_idx, width=w, height=h, fps=fps)

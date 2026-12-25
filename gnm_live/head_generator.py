@@ -93,11 +93,17 @@ def _load_rgb_frames(input_path: Path, max_video_frames: int = 12) -> list[np.nd
 def generate_head_from_media(
     input_path: str | Path,
     output_dir: str | Path | None = None,
-    accelerator: str = "gpu",
+    accelerator: str = "auto",
     max_video_frames: int = 12,
     progress_cb=None,
 ) -> HeadGenResult:
-  """Generate a rigged-topology 3D Head mesh (.obj) from a single photo or short video."""
+  """Generate a rigged-topology 3D Head mesh (.obj) from a single photo or short video.
+
+  Supports all hardware automatically:
+    - NVIDIA CUDA GPU -> FastGMRCudaEngine (BF16 + CUDAGraph, 6.6x faster, ~930 MB VRAM)
+    - AMD / Intel / Apple GPU -> LiteRT WebGPU (FP32)
+    - CPU-only PC -> Google GNM CPU (XNNPACK)
+  """
   t0 = time.perf_counter()
   src = Path(input_path).resolve()
   if not src.is_file():
@@ -106,11 +112,29 @@ def generate_head_from_media(
   out_dir = Path(output_dir).resolve() if output_dir else (src.parent / f"{src.stem}_gnm_3d_head")
   out_dir.mkdir(parents=True, exist_ok=True)
 
-  if accelerator == "gpu":
+  from gnm_live.backends import detect_hardware
+
+  hw = detect_hardware()
+  use_cuda = False
+  litert_accel = "cpu"
+  if accelerator in ("auto", "gpu", "cuda"):
+    if hw.has_cuda and hw.cuda_vram_gb >= 1.8:
+      use_cuda = True
+    elif hw.has_non_nvidia_discrete_gpu or hw.os_name == "Darwin":
+      litert_accel = "gpu"
+    else:
+      litert_accel = "cpu"
+  elif accelerator == "webgpu":
+    litert_accel = "gpu"
+  else:
+    litert_accel = "cpu"
+
+  if not use_cuda and litert_accel == "gpu":
     bootstrap_windows_gpu()
 
   if progress_cb:
-    progress_cb("Loading Google GNM V4 model...")
+    tag = "CUDA BF16 (6.6x)" if use_cuda else f"LiteRT {litert_accel.upper()}"
+    progress_cb(f"Loading Google GNM V4 model [{tag}]...")
 
   import mediapipe as mp
   from mediapipe.tasks import python as mp_python
@@ -134,17 +158,30 @@ def generate_head_from_media(
       )
   )
 
-  backend_opts = tflite_backend.TFLiteOptions(
-      accelerator=accelerator,
-      enforce_f32=(accelerator == "gpu"),
-  )
-  gmr_model = gmr.GMRModel.from_remote(
-      version=gnm_numpy.GNMMajorVersion.V4,
-      variant=gnm_numpy.GNMVariant.HEAD,
-      preset=catalog.GMRModelPreset.VIT_LARGE,
-      signature="inference_with_camera_to_image",
-      backend_options=backend_opts,
-  )
+  cuda_engine = None
+  gmr_model = None
+  if use_cuda:
+    try:
+      from gnm_live.fast_gnm_cuda import FastGMRCudaEngine
+      cuda_engine = FastGMRCudaEngine(use_cuda_graph=True)
+    except Exception:
+      use_cuda = False
+      litert_accel = "gpu" if (hw.has_non_nvidia_discrete_gpu or hw.has_cuda) else "cpu"
+      if litert_accel == "gpu":
+        bootstrap_windows_gpu()
+
+  if not use_cuda:
+    backend_opts = tflite_backend.TFLiteOptions(
+        accelerator=litert_accel,
+        enforce_f32=(litert_accel == "gpu"),
+    )
+    gmr_model = gmr.GMRModel.from_remote(
+        version=gnm_numpy.GNMMajorVersion.V4,
+        variant=gnm_numpy.GNMVariant.HEAD,
+        preset=catalog.GMRModelPreset.VIT_LARGE,
+        signature="inference_with_camera_to_image",
+        backend_options=backend_opts,
+    )
   gnm_head = gnm_numpy.GNM.from_remote(
       version=gnm_numpy.GNMMajorVersion.V4,
       variant=gnm_numpy.GNMVariant.HEAD,
@@ -162,7 +199,8 @@ def generate_head_from_media(
   try:
     for i, rgb in enumerate(frames):
       if progress_cb:
-        progress_cb(f"Analyzing face {i + 1}/{len(frames)} on {accelerator.upper()}...")
+        tag = "CUDA BF16" if cuda_engine is not None else litert_accel.upper()
+        progress_cb(f"Analyzing face {i + 1}/{len(frames)} on {tag}...")
       h, w = rgb.shape[:2]
       res = mp_lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
       if not res.face_landmarks:
@@ -173,18 +211,27 @@ def generate_head_from_media(
       if sz[0] < 24 or sz[1] < 24:
         continue
       pad_x, pad_top, pad_bot = sz[0] * 0.12, sz[1] * 0.20, sz[1] * 0.08
-      box = rectangle.Rectangle(
-          top_left=np.array([xy_min[0] - pad_x, xy_min[1] - pad_top], dtype=np.float32),
-          size=np.array([sz[0] + 2 * pad_x, sz[1] + pad_top + pad_bot], dtype=np.float32),
-      )
-      roi = gmr_model.roi_from_box(box)
-      intr = camera.PinholeIntrinsics.from_image_sizes([(w, h)])
-      pred = gmr_model.predict_from_rois([rgb], [roi], camera_to_image=intr.crop([roi]))
-      identities.append(np.asarray(pred.identity[0], dtype=np.float32))
-      expressions.append(np.asarray(pred.expression[0], dtype=np.float32))
+      tl = (float(xy_min[0] - pad_x), float(xy_min[1] - pad_top))
+      bsz = (float(sz[0] + 2 * pad_x), float(sz[1] + pad_top + pad_bot))
+      if cuda_engine is not None:
+        pred = cuda_engine.predict_from_box(rgb, tl, bsz)
+        identities.append(np.asarray(pred["identity"], dtype=np.float32))
+        expressions.append(np.asarray(pred["expression"], dtype=np.float32))
+      else:
+        box = rectangle.Rectangle(
+            top_left=np.array(tl, dtype=np.float32),
+            size=np.array(bsz, dtype=np.float32),
+        )
+        roi = gmr_model.roi_from_box(box)
+        intr = camera.PinholeIntrinsics.from_image_sizes([(w, h)])
+        pred = gmr_model.predict_from_rois([rgb], [roi], camera_to_image=intr.crop([roi]))
+        identities.append(np.asarray(pred.identity[0], dtype=np.float32))
+        expressions.append(np.asarray(pred.expression[0], dtype=np.float32))
   finally:
     mp_lm.close()
-    if hasattr(gmr_model, "close"):
+    if cuda_engine is not None:
+      cuda_engine.close()
+    if gmr_model is not None and hasattr(gmr_model, "close"):
       gmr_model.close()
 
   if not identities:

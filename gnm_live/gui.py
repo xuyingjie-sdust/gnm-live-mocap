@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 from gnm_live import __version__
+from gnm_live.backends import ALL_MODES, detect_hardware
 from gnm_live.engine import EngineConfig, LiveMocapEngine
 
 MONITOR_KEYS = (
@@ -42,9 +43,10 @@ class GNMLiveApp:
     self.engine: LiveMocapEngine | None = None
 
     self.root = tk.Tk()
-    self.root.title(f"GNM Live Mocap v{__version__} — RTX GPU Face Capture -> VMC / iFacialMocap")
-    self.root.geometry("920x610")
-    self.root.minsize(860, 560)
+    self.hw = detect_hardware()
+    self.root.title(f"GNM Live Mocap v{__version__} — 6.6x CUDA BF16 / AMD-Intel WebGPU / Universal CPU")
+    self.root.geometry("920x630")
+    self.root.minsize(860, 580)
     self.root.configure(bg="#111625")
 
     self._setup_style()
@@ -145,12 +147,13 @@ class GNMLiveApp:
 
     r1 = ttk.Frame(eng_card, style="Card.TFrame")
     r1.pack(fill="x", pady=2)
-    ttk.Label(r1, text="Model:", style="Card.TLabel", width=9).pack(side="left")
+    ttk.Label(r1, text="Backend:", style="Card.TLabel", width=9).pack(side="left")
     self.var_mode = tk.StringVar(value=self.cfg.mode)
     ttk.Combobox(
         r1, textvariable=self.var_mode, state="readonly",
-        values=("gnm_gpu", "mediapipe", "gnm_cpu"),
+        values=ALL_MODES,
     ).pack(side="right", fill="x", expand=True)
+    ttk.Label(eng_card, text=self.hw.summary, style="Muted.TLabel", wraplength=335).pack(anchor="w", pady=(2, 2))
 
     r2 = ttk.Frame(eng_card, style="Card.TFrame")
     r2.pack(fill="x", pady=2)
@@ -272,7 +275,7 @@ class GNMLiveApp:
     )
     if not src:
       return
-    accel = "cpu" if self.var_mode.get() == "gnm_cpu" else "gpu"
+    accel = "cpu" if self.var_mode.get() in ("gnm_cpu", "mediapipe_cpu") else "auto"
     self.btn_gen.config(state="disabled", text="Generating 3D Head...")
 
     def _worker() -> None:
@@ -316,8 +319,9 @@ class GNMLiveApp:
       else:
         if snap.status == "LIVE":
           det = "LOCKED" if snap.detected else "NO FACE"
+          tag = snap.backend_label or snap.mode.upper()
           self.lbl_status.config(
-              text=f"LIVE [{snap.mode.upper()}] {snap.fps:.1f} FPS ({snap.infer_ms:.1f}ms) | {det} | Pkts: {snap.packets_sent}",
+              text=f"LIVE [{tag}] {snap.fps:.1f} FPS ({snap.infer_ms:.1f}ms) | {det} | Pkts: {snap.packets_sent}",
               foreground="#79e8a8" if snap.detected else "#ffd166",
           )
         else:

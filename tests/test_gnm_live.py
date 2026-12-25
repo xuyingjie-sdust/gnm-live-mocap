@@ -6,6 +6,9 @@ import socket
 import struct
 import unittest
 
+import numpy as np
+
+from gnm_live.backends import HardwareProfile, detect_hardware, resolve_mode_chain
 from gnm_live.gpu_bootstrap import bootstrap_windows_gpu
 from gnm_live.openxr_to_arkit import ARKIT_52_NAMES, arkit52_to_vrm_presets, openxr_to_arkit52
 from gnm_live.protocols import IFacialMocapSender, VMCSender, encode_osc_bundle, encode_osc_message
@@ -93,6 +96,47 @@ class TestGNMLive(unittest.TestCase):
     dll = bootstrap_windows_gpu()
     self.assertIsNotNone(dll)
     self.assertTrue(dll.lower().endswith("dxcompiler.dll"))
+
+  def test_cross_platform_hardware_tiering(self):
+    # Live probe must always succeed without crashing
+    hw = detect_hardware()
+    self.assertTrue(hw.recommended_mode in ("gnm_cuda", "gnm_webgpu", "mediapipe_cpu", "gnm_cpu"))
+    self.assertTrue(len(hw.summary) > 10)
+
+    # Simulated Tier 1: NVIDIA RTX PC
+    nv_hw = HardwareProfile(
+        os_name="Windows", cpu_cores=16, has_cuda=True, cuda_name="RTX 5070",
+        cuda_vram_gb=8.0, cuda_bf16=True, has_gnm_pkg=True, has_litert_pkg=True, has_mediapipe_pkg=True,
+    )
+    self.assertEqual(resolve_mode_chain("auto", hw=nv_hw), ["gnm_cuda", "gnm_webgpu", "mediapipe_cpu", "gnm_cpu"])
+    self.assertEqual(resolve_mode_chain("gnm_gpu", hw=nv_hw), ["gnm_cuda", "gnm_webgpu", "mediapipe_cpu"])
+
+    # Simulated Tier 2: Non-NVIDIA AMD Radeon / Intel Arc GPU PC
+    amd_hw = HardwareProfile(
+        os_name="Windows", cpu_cores=12, has_cuda=False,
+        gpu_adapters=["AMD Radeon RX 7800 XT"], has_non_nvidia_discrete_gpu=True,
+        has_gnm_pkg=True, has_litert_pkg=True, has_mediapipe_pkg=True,
+    )
+    self.assertEqual(resolve_mode_chain("auto", hw=amd_hw), ["gnm_webgpu", "mediapipe_cpu", "gnm_cpu"])
+
+    # Simulated Tier 3: Thin & Light CPU-only Laptop (No discrete GPU, no GNM installed)
+    cpu_hw = HardwareProfile(
+        os_name="Windows", cpu_cores=8, has_cuda=False,
+        gpu_adapters=["Intel(R) UHD Graphics"], has_non_nvidia_discrete_gpu=False,
+        has_gnm_pkg=False, has_litert_pkg=False, has_mediapipe_pkg=True,
+    )
+    self.assertEqual(resolve_mode_chain("auto", hw=cpu_hw), ["mediapipe_cpu"])
+
+  def test_fast_cuda_roi_crop_geometry(self):
+    from gnm_live.fast_gnm_cuda import FastGMRCudaEngine
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    crop, cam = FastGMRCudaEngine.crop_roi_and_intrinsics(img, (160.0, 100.0), (200.0, 240.0))
+    self.assertEqual(crop.shape, (252, 252, 3))
+    self.assertEqual(crop.dtype, np.uint8)
+    self.assertEqual(cam.shape, (3, 3))
+    self.assertEqual(cam.dtype, np.float32)
+    self.assertAlmostEqual(float(cam[2, 2]), 1.0, places=5)
+    self.assertGreater(float(cam[0, 0]), 500.0)
 
 
 if __name__ == "__main__":

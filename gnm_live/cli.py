@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import time
 
+from gnm_live.backends import ALL_MODES, MODE_ALIASES, detect_hardware
 from gnm_live.engine import EngineConfig, LiveMocapEngine
 
 
@@ -21,7 +22,13 @@ def main() -> None:
       description="Google GNM Real-Time GPU Face Mocap -> VMC (Warudo/VSeeFace/Blender) & iFacialMocap (VTube Studio)",
   )
   ap.add_argument("--headless", action="store_true", help="Run without desktop GUI window")
-  ap.add_argument("--mode", choices=("gnm_gpu", "gnm_cpu", "mediapipe"), default="gnm_gpu")
+  ap.add_argument(
+      "--mode",
+      choices=ALL_MODES + tuple(MODE_ALIASES.keys()),
+      default="auto",
+      help="Backend: auto (recommended), gnm_cuda, gnm_webgpu, mediapipe_cpu, gnm_cpu",
+  )
+  ap.add_argument("--probe", action="store_true", help="Print detected GPU/CPU hardware tier and exit")
   ap.add_argument("--camera", type=int, default=0, help="Webcam device index (default: 0)")
   ap.add_argument("--width", type=int, default=640)
   ap.add_argument("--height", type=int, default=480)
@@ -40,9 +47,16 @@ def main() -> None:
   ap.add_argument("--out", default="", help="Output directory for --generate-head")
   args = ap.parse_args()
 
+  if args.probe:
+    hw = detect_hardware()
+    print(f"[GNM-Live] OS: {hw.os_name} | CPU cores: {hw.cpu_cores}")
+    print(f"[GNM-Live] GPUs: {hw.gpu_adapters or (['CUDA: ' + hw.cuda_name] if hw.has_cuda else ['None detected'])}")
+    print(f"[GNM-Live] Recommended: {hw.recommended_mode} -> {hw.summary}")
+    return
+
   if args.generate_head:
     from gnm_live.head_generator import generate_head_from_media
-    accel = "cpu" if args.mode == "gnm_cpu" else "gpu"
+    accel = "cpu" if args.mode in ("gnm_cpu", "mediapipe_cpu") else ("webgpu" if args.mode == "gnm_webgpu" else "auto")
     res = generate_head_from_media(
         args.generate_head,
         output_dir=args.out or None,
