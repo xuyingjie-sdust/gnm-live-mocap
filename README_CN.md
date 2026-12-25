@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/hero_banner.png" alt="GNM Live Mocap — 6.61x 提速 CUDA BF16 与全硬件实时面捕" width="100%"/>
+</p>
+
 <h1 align="center">GNM Live Mocap</h1>
 
 <p align="center">
@@ -21,6 +25,10 @@
 
 ## 实测消融实验与端到端对比（RTX 5070, GMR `vit_large`）
 
+<p align="center">
+  <img src="docs/assets/benchmark_ablation.png" alt="RTX 5070 消融实验与显存对比图" width="100%"/>
+</p>
+
 | 优化阶段 / 推理后端 | 模型单帧耗时 | 吞吐帧率 | 加速比 | 峰值显存 | 模型缓存 | 68 维 OpenXR 误差 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | ① 官方 LiteRT CPU (XNNPACK) | ~1,600 ms | 0.6 FPS | 1× | CPU | 1,872 MB | 0.0000 |
@@ -33,6 +41,10 @@
 ---
 
 ## 全硬件兼容矩阵（NVIDIA + 非 NVIDIA 显卡 + 纯 CPU）
+
+<p align="center">
+  <img src="docs/assets/architecture_diagram.png" alt="系统架构与四档跨平台硬件自适应路由图" width="100%"/>
+</p>
 
 | 档位 | 模式名 | 适用硬件 | 实时面捕性能 | 显存 / 内存开销 | 一键生成 3D 人头 `.obj` |
 | :--- | :--- | :--- | :---: | :---: | :---: |

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/hero_banner.png" alt="GNM Live Mocap — 6.61x Faster CUDA BF16 & 4-Tier Cross-Platform Facial Mocap" width="100%"/>
+</p>
+
 <h1 align="center">GNM Live Mocap</h1>
 
 <p align="center">
@@ -20,6 +24,10 @@
 
 ## Verified RTX 5070 Ablation & End-to-End Benchmarks (GMR `vit_large`)
 
+<p align="center">
+  <img src="docs/assets/benchmark_ablation.png" alt="RTX 5070 Ablation & VRAM Benchmarks" width="100%"/>
+</p>
+
 | Optimization Stage / Runtime | Model Latency | Throughput | Speedup | Peak VRAM | Disk Cache | OpenXR68 MAE vs Official |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | 1. Official LiteRT CPU (XNNPACK) | ~1,600 ms | 0.6 FPS | 1× | CPU | 1,872 MB | 0.0000 |
@@ -32,6 +40,10 @@
 ---
 
 ## Universal Hardware Matrix (`--mode auto`, NVIDIA & Non-NVIDIA!)
+
+<p align="center">
+  <img src="docs/assets/architecture_diagram.png" alt="System Architecture & 4-Tier Cross-Platform Hardware Router" width="100%"/>
+</p>
 
 | Tier | Backend Mode | Target Hardware | Real-Time Speed | Memory | 1-Photo 3D Head `.obj` |
 | :--- | :--- | :--- | :---: | :---: | :---: |
