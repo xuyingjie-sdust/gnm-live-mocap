@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.pyo
+dist/
+build/
+*.spec
+*.egg-info/
+.venv/
+models/
+bin/
+*.mp4
+*.webm
+*.vrm
+*.pmx
+*.glb
+*.blend
+*.blend1

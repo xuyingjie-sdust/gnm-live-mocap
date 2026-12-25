@@ -1,0 +1,13 @@
+GNM Live Mocap
+Copyright 2026 GNM Live Mocap Contributors
+
+This product includes software and models developed by:
+- Google GNM (Generative aNthropometric Model and Ecosystem),
+  licensed under the Apache License, Version 2.0
+  (https://github.com/google/gnm)
+- Google MediaPipe,
+  licensed under the Apache License, Version 2.0
+  (https://github.com/google-ai-edge/mediapipe)
+
+No third-party copyrighted 3D character models (VRM/PMX/GLB) are bundled
+with this software.
